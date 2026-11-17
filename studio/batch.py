@@ -128,7 +128,7 @@ def note_fail(day, fails):
     skip = sorted(k for k, v in fails.items() if v == [GEN_SKIP])
     rest = {k: v for k, v in fails.items() if k not in skip}
     parts = ([" · ".join(f"{k} ({','.join(v) or '?'})" for k, v in sorted(rest.items()))
-              + f" sau {MAX_ATTEMPTS} lần"] if rest else []) \
+              + (f" sau {MAX_ATTEMPTS} lần" if MAX_ATTEMPTS else " (không gen lại)")] if rest else []) \
         + ([f"BỎ TRỐNG {', '.join(skip)} (gen lỗi/codex từ chối {GEN_FAIL_MAX} lần)"] if skip else [])
     return f"QA FAIL {day} · " + " · ".join(parts)
 
@@ -183,7 +183,7 @@ def _quota_wait(stop, seconds, sleep=time.sleep):
 
 
 # ---------- máy gen lại ----------
-def improve(names, qa_fn, regen_fn, rehint_fn, keep_fn, on_final=None, max_attempts=MAX_ATTEMPTS):
+def improve(names, qa_fn, regen_fn, rehint_fn, keep_fn, on_final=None, max_attempts=None):
     """QA + gen lại mảnh lỗi tối đa max_attempts lần.
       qa_fn(todo) -> {name: {ok, score, errors}}   chấm bản hiện tại của các mảnh
       regen_fn(todo, attempt, hint)                gen lại (attempt 1..MAX_ATTEMPTS; hint từ lần HINT_FROM)
@@ -191,6 +191,7 @@ def improve(names, qa_fn, regen_fn, rehint_fn, keep_fn, on_final=None, max_attem
       keep_fn(name, attempt)                       lưu bản hiện tại để chọn bản tốt nhất
       on_final(name, attempt)                      (tuỳ chọn) mảnh đã chốt (đạt / hết lượt), attempt = bản được chọn
     -> best {name: (attempt, score)}, fails {name: errors} (vẫn lỗi), regen {name: số lần gen lại}."""
+    max_attempts = MAX_ATTEMPTS if max_attempts is None else max_attempts   # đọc lúc gọi: --no-retry đổi global
     best, last, regen, gen_err = {}, {}, {}, Counter()
     todo, hint, skipped = list(names), None, []
     for attempt in range(max_attempts + 1):
@@ -1319,6 +1320,8 @@ def _parse_args(argv=None):
     ap.add_argument("--hint", help="--regen: ghi chú sửa lỗi ghép vào mọi prompt gen (vd chi tiết vision bỏ sót)")
     ap.add_argument("--fix-bad", action="store_true",
                     help=f"gen lại các mảnh _QAFAIL quá tệ (điểm QA <= {BAD_SCORE}) của mẫu ngày --date (cron tối)")
+    ap.add_argument("--no-retry", action="store_true",
+                    help="gen 1 lần, QA FAIL không gen lại (cron_gen.sh manual bật cờ này)")
     ap.add_argument("--selfcheck", action="store_true")
     a = ap.parse_args(argv)
     if a.date:
@@ -1340,7 +1343,7 @@ def _raise_kbd(signum, frame):
 
 # ---------- main ----------
 def main():
-    global _LOGF
+    global _LOGF, MAX_ATTEMPTS, FLAT_MAX_ATTEMPTS
     a = _parse_args()
     if a.selfcheck:
         import batch_errors
@@ -1352,6 +1355,9 @@ def main():
     signal.signal(signal.SIGTERM, _raise_kbd)
     if sys.platform != "win32":
         signal.signal(signal.SIGHUP, _raise_kbd)
+    if a.no_retry:     # USER 17/11: chạy manual không cần retry -> mảnh QA FAIL up luôn, khỏi gen lại
+        MAX_ATTEMPTS = FLAT_MAX_ATTEMPTS = 0
+        nonclothing.MAX_ATTEMPTS = 1     # nonclothing đếm cả lần đầu
     acquire_lock()
     day = date.today().isoformat()          # ngày ghi Note + thư mục log
     only_day = a.date or day                 # chỉ làm mẫu tạo ngày này (mẫu ngày cũ bỏ qua)

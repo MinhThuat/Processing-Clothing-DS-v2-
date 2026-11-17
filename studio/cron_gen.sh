@@ -13,7 +13,8 @@ LOG=../flat_studio_data/cron_gen.log
 [ -f "$LOG" ] && [ "$(stat -c %s "$LOG")" -gt 5000000 ] && mv -f "$LOG" "$LOG.1"
 {
   echo "=== $(date '+%F %T') [${1:-cron}] ==="
-  python3 batch.py; rc=$?
+  # manual (USER nhờ chạy tay): không retry mảnh QA FAIL
+  if [ "${1:-cron}" = manual ]; then python3 batch.py --no-retry; else python3 batch.py; fi; rc=$?
   # cron tối: xong hết mẫu -> soát lại 1 lượt, gen lại riêng các mảnh QA FAIL quá tệ (batch.py BAD_SCORE)
   [ "${1:-cron}" = cron ] && [ "$rc" = 0 ] && { python3 batch.py --fix-bad; rc=$?; }
   echo "--- xong $(date '+%T') (exit $rc)"
