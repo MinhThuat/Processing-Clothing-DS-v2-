@@ -4,6 +4,7 @@ Chỉ GHI 2 cột: Flat Pieces (đính kèm) và Flat Note (text).
 Spec: docs/superpowers/specs/2026-10-15-batch-lark-flat-design.md
 """
 import json, re, subprocess, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from batch_errors import AuthError, StepError
@@ -167,10 +168,14 @@ def download_files(rid, files, dst):
     return dst
 
 
+UPLOAD_WORKERS = 4     # USER 23/11: up song song (append_attachments nối phía server -> không ghi đè nhau)
+
+
 def upload_files(rid, files):
     """Up file vào Flat Pieces của 1 dòng (lark-cli nối thêm, không thay), MỖI FILE 1 LỆNH: bộ Hoodie+Jogger
-    16 file/278MB dồn 1 lệnh vượt 900s (26/10, NTD081026A04 không lên Base). Lỗi giữa chừng -> caller dọn file dở."""
-    for f in files:
+    16 file/278MB dồn 1 lệnh vượt 900s (26/10, NTD081026A04 không lên Base). Chạy song song UPLOAD_WORKERS lệnh
+    (thứ tự file trong ô không cố định). Lỗi 1 file -> các file khác up nốt rồi ném lỗi -> caller dọn file dở."""
+    def one(f):
         args, cwd = _upload_args(rid, [f])
         try:
             _cli(args, timeout=900, cwd=str(cwd.resolve()))
@@ -178,6 +183,11 @@ def upload_files(rid, files):
             # timeout có thể xảy ra SAU khi file đã nối vào Base -> đối soát trước, tránh up trùng (codex 29/10)
             if Path(f).name not in {a.get("name") for a in get_row(rid)["pieces"]}:
                 _cli(args, timeout=900, cwd=str(cwd.resolve()))
+    with ThreadPoolExecutor(UPLOAD_WORKERS) as ex:
+        futs = [ex.submit(one, f) for f in files]
+    errs = [e for e in (f.exception() for f in futs) if e]
+    if errs:    # AuthError ưu tiên (đợt phải dừng), không bị StepError của file khác che mất (codex 23/11)
+        raise next((e for e in errs if isinstance(e, AuthError)), errs[0])
 
 
 def remove_files(rid, tokens):
@@ -234,6 +244,34 @@ def _selfcheck():
     a_, cwd_ = _upload_args("recA", [Path("/x/out/a_ao_truoc.png"), Path("/x/out/a_art.png")])
     assert cwd_ == Path("/x/out") and a_.count("--file") == 2
     assert "a_ao_truoc.png" in a_ and "a_art.png" in a_ and not any("/x/out/" in str(v) for v in a_)
+    # up song song: 1 file lỗi -> thử lại 1 lần, file khác vẫn up hết, rồi mới ném lỗi
+    import threading
+    g, seen, mu = globals(), [], threading.Lock()
+    saved = g["_cli"], g["get_row"]
+    def fake(args, timeout=300, cwd=None):
+        name = args[args.index("--file") + 1]
+        with mu:
+            seen.append(name)
+        if name == "bad.png":
+            raise StepError("lark", "boom")
+    g["_cli"], g["get_row"] = fake, lambda rid: {"pieces": []}
+    try:
+        upload_files("recA", [Path(f"/x/out/{n}") for n in ("a.png", "bad.png", "c.png")])
+        raise AssertionError("upload_files phải ném lỗi")
+    except StepError:
+        assert seen.count("bad.png") == 2 and {"a.png", "c.png"} <= set(seen)
+    # file trước lỗi thường, file sau hết đăng nhập -> phải ném AuthError
+    def fake2(args, timeout=300, cwd=None):
+        name = args[args.index("--file") + 1]
+        raise (AuthError("expired") if name == "z.png" else StepError("lark", "boom"))
+    g["_cli"], g["get_row"] = fake2, lambda rid: {"pieces": []}
+    try:
+        upload_files("recA", [Path(f"/x/out/{n}") for n in ("a.png", "z.png")])
+        raise AssertionError("upload_files phải ném lỗi")
+    except AuthError:
+        pass
+    finally:
+        g["_cli"], g["get_row"] = saved
     print("lark_base selfcheck OK")
 
 
