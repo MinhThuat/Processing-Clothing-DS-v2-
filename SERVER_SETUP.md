@@ -1,0 +1,108 @@
+# Flat Studio trên server Ubuntu (Docker, chỉ dòng lệnh)
+
+Server: `thuat@192.168.1.95` (Ubuntu 24.04, x86_64, Docker 29 + Compose 2.40, user `thuat` uid 1000, nhóm `docker`).
+Thư mục trên server: `~/flat-studio` (đổi tuỳ ý, các lệnh dưới đều chạy trong thư mục này).
+
+Container chỉ chạy `cron_gen.sh` / `batch.py`, không mở cổng, không web.
+Đăng nhập lưu ở `auth/` + `studio/.env` trên server, mount vào container → **đổi tài khoản không cần build lại image**.
+
+## 1. Lấy code + build
+
+Repo public: `https://github.com/MinhThuat/Processing-Clothing-DS-v2-` (không chứa `.env`, `auth/`, data).
+
+Trên server:
+```bash
+git clone https://github.com/MinhThuat/Processing-Clothing-DS-v2-.git ~/flat-studio
+cd ~/flat-studio
+mkdir -p flat_studio_data auth/{codex,openart,lark-cli,lark-cli-data}
+```
+Từ máy nhà, chép `.env` (ARK_API_KEY, LARK_WEBHOOK):
+```bash
+scp studio/.env thuat@192.168.1.95:~/flat-studio/studio/.env
+```
+Trên server:
+```bash
+docker compose build          # ~10 phút lần đầu
+```
+Cập nhật code về sau: `git pull && docker compose build`.
+
+## 2. Đăng nhập từng CLI
+
+| CLI | Dùng cho | Cách | Đổi tài khoản / hết hạn |
+|---|---|---|---|
+| codex | gen chính | đăng nhập **thẳng trên server** (device code) | chạy lại lệnh login |
+| openart | gen dự phòng | đăng nhập ở máy nhà → `scp` file | login lại ở máy nhà → `scp` đè |
+| claude | QA (`claude -p`) | token `setup-token` trong `studio/.env` | tạo token mới → thay dòng trong `.env` |
+| lark-cli | đọc/ghi Lark Base | copy thư mục cấu hình từ máy nhà | login lại ở máy nhà → copy đè |
+
+### codex — trên server, KHÔNG copy auth.json
+```bash
+docker compose run --rm studio codex login --device-auth
+```
+In URL + mã → mở URL ở trình duyệt máy bất kỳ, nhập mã. Đổi tài khoản: chạy lại.
+
+Không copy `~/.codex/auth.json` từ máy nhà: codex tự refresh token và ghi đè file, 2 máy dùng chung
+1 bản sẽ thay nhau bị đăng xuất. Server phải có phiên riêng.
+
+### openart — login ở máy nhà, copy lên
+`openart login` nhận kết quả qua `localhost` của máy chạy lệnh → server không trình duyệt không login được.
+```bash
+# máy nhà
+./studio/bin/openart login
+scp ~/.openart/cli-credentials.json thuat@192.168.1.95:~/flat-studio/auth/openart/
+# server: kiểm tra (in email + credit)
+docker compose run --rm studio openart account
+```
+
+### claude — token, không mount ~/.claude
+```bash
+# máy nhà (mở trình duyệt), in ra sk-ant-oat01-...  — hạn 1 năm, tính vào gói Claude, không tính tiền API
+claude setup-token
+# server: thêm vào studio/.env
+echo 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-...' >> ~/flat-studio/studio/.env
+docker compose run --rm studio claude -p "ok?" --model sonnet
+```
+Token không tự refresh → dùng chung với máy nhà được. Hết hạn: tạo token mới, thay dòng trong `.env`.
+
+### lark-cli — copy từ máy nhà (profile `tool_ds`, user token)
+Token lưu dạng file mã hoá kèm `master.key` → copy cả thư mục là chạy.
+```bash
+# máy nhà
+scp ~/.lark-cli/config.json thuat@192.168.1.95:~/flat-studio/auth/lark-cli/
+scp -r ~/.local/share/lark-cli/. thuat@192.168.1.95:~/flat-studio/auth/lark-cli-data/
+# server: kiểm tra
+docker compose run --rm studio lark-cli auth status --profile tool_ds
+```
+User token có hạn: hết hạn thì login lại ở máy nhà rồi copy đè như trên.
+
+### Quyền file
+Container chạy uid 1000 (= `thuat`). File copy bằng `scp` đã đúng chủ. Nếu lỡ tạo bằng root:
+```bash
+sudo chown -R 1000:1000 ~/flat-studio/auth ~/flat-studio/flat_studio_data
+```
+
+## 3. Chạy
+
+```bash
+docker compose run --rm studio                        # = cron tối: batch.py, xong thì --fix-bad
+docker compose run --rm studio ./cron_gen.sh manual   # chạy tay, QA FAIL không gen lại
+docker compose run --rm studio python3 batch.py --date 2026-11-20
+docker compose run --rm studio python3 batch.py --regen <OrderID> --hint "..."
+```
+Log: `flat_studio_data/cron_gen.log`, chi tiết từng đợt `flat_studio_data/batch/<ngày>/batch.log`.
+
+Cron 21:00 trên server (`crontab -e`):
+```
+0 21 * * * cd ~/flat-studio && docker compose run --rm studio >/dev/null 2>&1 # flat-gen
+```
+Server chạy cron thì **tắt cron trên máy nhà** (`crontab -e`, xoá dòng `# flat-gen`) — 2 máy cùng chạy sẽ gen trùng
+(khoá `batch.lock` chỉ chặn trong cùng 1 máy).
+
+## 4. Khi lỗi
+
+- Batch báo lỗi đăng nhập (`AuthError`) → xem lỗi của CLI nào trong log, làm lại mục tương ứng ở phần 2.
+- Kiểm tra nhanh cả 4:
+  ```bash
+  docker compose run --rm studio sh -c 'codex login status; openart account; lark-cli auth status --profile tool_ds; claude -p hi --model haiku'
+  ```
+- codex dùng chung 1 tài khoản với máy nhà: tối đa ~4 lệnh cùng lúc trên toàn tài khoản → tránh 2 máy gen cùng giờ.

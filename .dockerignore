@@ -1,0 +1,7 @@
+*
+!studio/
+studio/.env
+studio/.venv/
+studio/**/__pycache__/
+studio/assets/.cache/
+studio/bin/openart*

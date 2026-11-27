@@ -2,3 +2,4 @@ flat_studio_data/
 .claude/
 .codegraph/
 studio/assets/.cache/
+auth/

@@ -1,0 +1,17 @@
+# Chạy:
+#   docker compose run --rm studio                       # = cron tối (batch.py + --fix-bad)
+#   docker compose run --rm studio ./cron_gen.sh manual  # chạy tay, không retry
+#   docker compose run --rm studio python3 batch.py --date 2026-11-20
+# Đăng nhập codex / openart / claude / lark-cli (lưu ở ./auth + studio/.env, KHÔNG commit): xem SERVER_SETUP.md
+services:
+  studio:
+    build: .
+    image: flat-studio
+    env_file: studio/.env          # ARK_API_KEY, LARK_WEBHOOK, CLAUDE_CODE_OAUTH_TOKEN
+    volumes:
+      - ./flat_studio_data:/app/flat_studio_data
+      - ./studio/assets:/app/studio/assets      # khuôn tải thêm từ Flat Temp + .cache giữ lại qua các lượt
+      - ./auth/codex:/home/node/.codex
+      - ./auth/openart:/home/node/.openart
+      - ./auth/lark-cli:/home/node/.lark-cli
+      - ./auth/lark-cli-data:/home/node/.local/share/lark-cli
