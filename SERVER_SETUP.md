@@ -24,7 +24,7 @@ Trên server:
 ```bash
 docker compose build          # ~10 phút lần đầu
 ```
-Cập nhật code về sau: `git pull && docker compose build`.
+Cập nhật code về sau: `git pull && docker compose build && docker compose up -d queue`.
 
 ## 2. Đăng nhập từng CLI
 
@@ -89,20 +89,34 @@ sudo chown -R 1000:1000 ~/flat-studio/auth ~/flat-studio/flat_studio_data
 
 ## 3. Chạy
 
+Container `queue` chạy thường trực (tự bật lại khi server khởi động). **Mọi lượt batch chạy qua nó bằng `exec`**:
+`batch.lock` so PID, mà mỗi container có PID riêng → chạy ở container khác thì khoá không chặn được nhau.
 ```bash
-docker compose run --rm studio                        # = cron tối: batch.py, xong thì --fix-bad
-docker compose run --rm studio ./cron_gen.sh manual   # chạy tay, QA FAIL không gen lại
-docker compose run --rm studio python3 batch.py --date 2026-11-20
-docker compose run --rm studio python3 batch.py --regen <OrderID> --hint "..."
+docker compose up -d queue                                   # bật 1 lần (sau mỗi lần build: chạy lại)
+docker compose exec -T queue ./cron_gen.sh                   # = cron tối: batch.py, xong thì --fix-bad
+docker compose exec -T queue ./cron_gen.sh manual            # chạy tay, QA FAIL không gen lại
+docker compose exec -T queue python3 batch.py --date 2026-11-20
+docker compose exec -T queue python3 batch.py --regen <OrderID> --hint "..."
 ```
 Log: `flat_studio_data/cron_gen.log`, chi tiết từng đợt `flat_studio_data/batch/<ngày>/batch.log`.
 
+### Hàng đợi gen đơn qua LAN — http://192.168.1.95:8771
+Máy bất kỳ trong LAN mở trang, dán mã đơn (mỗi dòng 1 mã) → **Thêm vào hàng đợi**.
+- Chạy lần lượt từ dòng đầu xuống, mỗi đơn `batch.py --regen <mã> --no-retry` (gen lại cả đơn, thay file trên Base).
+- Bấm 1 dòng để xem log đơn đó trực tiếp; trạng thái: Đang chờ / Đang chạy / Xong / Xong · QA FAIL / Lỗi; huỷ được đơn đang chờ.
+- Mã đã có trong hàng đợi (đang chờ/đang chạy) bị bỏ qua; cron 21h đang chạy thì đơn tự đợi rồi chạy sau.
+- Hàng đợi + log: `flat_studio_data/queue/` (khởi động lại không mất, đơn đang chạy dở sẽ chạy lại).
+- Không có đăng nhập: ai trong LAN cũng gửi được → **không mở port 8771 ra internet**.
+
 Cron 21:00 trên server (`crontab -e`):
 ```
-0 21 * * * cd ~/flat-studio && docker compose run --rm -T studio >/dev/null 2>&1 # flat-gen
+0 21 * * * cd ~/flat-studio && docker compose exec -T queue ./cron_gen.sh >/dev/null 2>&1 # flat-gen
 ```
 Server chạy cron thì **tắt cron trên máy nhà** (`crontab -e`, xoá dòng `# flat-gen`) — 2 máy cùng chạy sẽ gen trùng
-(khoá `batch.lock` chỉ chặn trong cùng 1 máy).
+(khoá `batch.lock` chỉ chặn trong cùng 1 container).
+
+Cập nhật code: `git pull && docker compose build && docker compose up -d queue`
+(đơn đang chạy dở bị dừng và sẽ chạy lại từ đầu khi container lên lại).
 
 ## 4. Khi lỗi
 

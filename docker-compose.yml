@@ -1,17 +1,28 @@
-# Chạy:
-#   docker compose run --rm studio                       # = cron tối (batch.py + --fix-bad)
-#   docker compose run --rm studio ./cron_gen.sh manual  # chạy tay, không retry
-#   docker compose run --rm studio python3 batch.py --date 2026-11-20
+# queue: chạy thường trực — trang hàng đợi gen đơn http://<server>:8771 (mã đơn mỗi dòng 1 mã, chạy lần lượt).
+# Mọi lượt batch (cron, chạy tay) chạy QUA container queue bằng `exec` để batch.lock (so PID) chặn chồng nhau:
+#   docker compose up -d queue
+#   docker compose exec -T queue ./cron_gen.sh            # = cron tối (batch.py + --fix-bad)
+#   docker compose exec -T queue ./cron_gen.sh manual     # chạy tay, không retry
+#   docker compose exec -T queue python3 batch.py --regen <OrderID> --hint "..."
 # Đăng nhập codex / openart / claude / lark-cli (lưu ở ./auth + studio/.env, KHÔNG commit): xem SERVER_SETUP.md
+x-studio: &studio
+  build: .
+  image: flat-studio
+  env_file: studio/.env          # ARK_API_KEY, LARK_WEBHOOK, CLAUDE_CODE_OAUTH_TOKEN
+  volumes:
+    - ./flat_studio_data:/app/flat_studio_data
+    - ./studio/assets:/app/studio/assets      # khuôn tải thêm từ Flat Temp + .cache giữ lại qua các lượt
+    - ./auth/codex:/home/node/.codex
+    - ./auth/openart:/home/node/.openart
+    - ./auth/lark-cli:/home/node/.lark-cli
+    - ./auth/lark-cli-data:/home/node/.local/share/lark-cli
+
 services:
-  studio:
-    build: .
-    image: flat-studio
-    env_file: studio/.env          # ARK_API_KEY, LARK_WEBHOOK, CLAUDE_CODE_OAUTH_TOKEN
-    volumes:
-      - ./flat_studio_data:/app/flat_studio_data
-      - ./studio/assets:/app/studio/assets      # khuôn tải thêm từ Flat Temp + .cache giữ lại qua các lượt
-      - ./auth/codex:/home/node/.codex
-      - ./auth/openart:/home/node/.openart
-      - ./auth/lark-cli:/home/node/.lark-cli
-      - ./auth/lark-cli-data:/home/node/.local/share/lark-cli
+  queue:
+    <<: *studio
+    command: ["python3", "queue_server.py", "--port", "8771"]
+    ports: ["8771:8771"]         # mở cho cả LAN, không có đăng nhập — đừng mở port này ra internet
+    restart: unless-stopped
+    stop_grace_period: 60s       # cho batch đang chạy dừng gọn, gỡ batch.lock
+  studio:                        # chạy lệnh lẻ: đăng nhập, kiểm tra (docker compose run --rm studio ...)
+    <<: *studio

@@ -21,6 +21,7 @@ python3 batch.py --help
 - Đã đăng nhập codex, openart, lark-cli (profile `tool_ds`), claude.
 
 Chạy trên server bằng Docker: xem `../SERVER_SETUP.md`.
+Hàng đợi gen đơn qua LAN (dán mã đơn, xem log trực tiếp): `python3 queue_server.py` → http://<máy>:8771.
 
 ## Dữ liệu (ngoài folder studio)
 `../flat_studio_data/` (đổi bằng biến `STUDIO_DATA`):
