@@ -52,7 +52,8 @@ def codex_launcher():
     return [exe]
 
 # cwd trung tính: không nạp AGENTS.md của thư mục đang đứng
-cmd = codex_launcher() + ["exec", "--json", "--skip-git-repo-check", "-s", "read-only", "-C", tempfile.gettempdir(),
+# Docker: bwrap không tạo được namespace -> CODEX_SANDBOX=danger-full-access (container đã là lớp cách ly)
+cmd = codex_launcher() + ["exec", "--json", "--skip-git-repo-check", "-s", os.getenv("CODEX_SANDBOX", "read-only"), "-C", tempfile.gettempdir(),
        "-m", args.model, "-c", 'model_reasoning_effort="low"']
 for r in refs:
     cmd += ["-i", r]

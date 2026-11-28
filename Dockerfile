@@ -16,6 +16,6 @@ WORKDIR /app/studio
 COPY --chown=node:node studio/ .
 RUN chmod +x cron_gen.sh bin/*
 
-ENV PYTHONUTF8=1 PYTHONIOENCODING=utf-8 TZ=Asia/Ho_Chi_Minh
+ENV PYTHONUTF8=1 PYTHONIOENCODING=utf-8 TZ=Asia/Ho_Chi_Minh CODEX_SANDBOX=danger-full-access
 USER node
 CMD ["./cron_gen.sh"]

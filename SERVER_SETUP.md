@@ -33,7 +33,7 @@ Cập nhật code về sau: `git pull && docker compose build`.
 | codex | gen chính | đăng nhập **thẳng trên server** (device code) | chạy lại lệnh login |
 | openart | gen dự phòng | đăng nhập ở máy nhà → `scp` file | login lại ở máy nhà → `scp` đè |
 | claude | QA (`claude -p`) | token `setup-token` trong `studio/.env` | tạo token mới → thay dòng trong `.env` |
-| lark-cli | đọc/ghi Lark Base | copy thư mục cấu hình từ máy nhà | login lại ở máy nhà → copy đè |
+| lark-cli | đọc/ghi Lark Base | copy cấu hình app + `auth login` trên server | chạy lại `auth login` trên server |
 
 ### codex — trên server, KHÔNG copy auth.json
 ```bash
@@ -64,15 +64,21 @@ docker compose run --rm studio claude -p "ok?" --model sonnet
 ```
 Token không tự refresh → dùng chung với máy nhà được. Hết hạn: tạo token mới, thay dòng trong `.env`.
 
-### lark-cli — copy từ máy nhà (profile `tool_ds`, user token)
-Token lưu dạng file mã hoá kèm `master.key` → copy cả thư mục là chạy.
+### lark-cli — copy cấu hình app, rồi đăng nhập user TRÊN SERVER (profile `tool_ds`)
+Cấu hình app (appId + app secret) copy từ máy nhà được. **User token thì không**: token xoay vòng
+(access ~2h, refresh 7 ngày) — máy nhà refresh là bản copy trên server mất hiệu lực và bị xoá
+("no token in keychain"). Server phải có phiên đăng nhập riêng.
 ```bash
-# máy nhà
+# máy nhà: chỉ cấu hình app
 scp ~/.lark-cli/config.json thuat@192.168.1.95:~/flat-studio/auth/lark-cli/
 scp -r ~/.local/share/lark-cli/. thuat@192.168.1.95:~/flat-studio/auth/lark-cli-data/
-# server: kiểm tra
-docker compose run --rm studio lark-cli auth status --profile tool_ds
+# server: đăng nhập user (in URL -> mở trình duyệt máy bất kỳ, duyệt; lệnh tự chờ tới khi xong)
+# chỉ xin đúng các quyền app ĐÃ được duyệt (như token máy nhà) -> không phải chờ admin duyệt.
+# --domain base,docs xin cả quyền mới -> Lark bắt chờ admin duyệt.
+docker compose run --rm studio lark-cli auth login --profile tool_ds --scope "base:app:read base:table:read base:field:read base:view:read base:record:read base:record:update docs:document.media:download docs:document.media:upload offline_access"
+docker compose run --rm studio lark-cli auth status --profile tool_ds   # user: "tokenStatus": "valid"
 ```
+Server chạy ít nhất 1 lần / 7 ngày thì token tự refresh. Bỏ quá 7 ngày → login lại như trên.
 User token có hạn: hết hạn thì login lại ở máy nhà rồi copy đè như trên.
 
 ### Quyền file
@@ -93,7 +99,7 @@ Log: `flat_studio_data/cron_gen.log`, chi tiết từng đợt `flat_studio_data
 
 Cron 21:00 trên server (`crontab -e`):
 ```
-0 21 * * * cd ~/flat-studio && docker compose run --rm studio >/dev/null 2>&1 # flat-gen
+0 21 * * * cd ~/flat-studio && docker compose run --rm -T studio >/dev/null 2>&1 # flat-gen
 ```
 Server chạy cron thì **tắt cron trên máy nhà** (`crontab -e`, xoá dòng `# flat-gen`) — 2 máy cùng chạy sẽ gen trùng
 (khoá `batch.lock` chỉ chặn trong cùng 1 máy).
