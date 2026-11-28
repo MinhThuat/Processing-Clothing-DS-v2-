@@ -90,7 +90,7 @@ async def run_job(job):
         p = await asyncio.create_subprocess_exec(
             sys.executable, "-u", "batch.py", "--regen", job["order"], "--no-retry",
             cwd=str(ROOT), stdout=f, stderr=subprocess.STDOUT,
-            env={**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"})
+            env={**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1", "FLAT_ECHO_PIPE": "1"})   # log pipeline hiện dần
         active["p"] = p
         try:
             rc = await p.wait()

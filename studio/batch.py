@@ -391,6 +391,29 @@ def _kill_active():
             pass          # đã chết sẵn
 
 
+def _echo_log(logf, stop, every=2.0):
+    """In dần các dòng mới của log pipeline ra stdout trong lúc nó chạy (hàng đợi LAN xem log trực tiếp;
+    bật bằng FLAT_ECHO_PIPE=1). Chỉ in dòng đã đủ (có xuống dòng); dừng thì in nốt phần còn lại."""
+    pos = 0
+    while True:
+        done = stop.wait(every)
+        try:
+            with open(logf, "rb") as f:
+                f.seek(pos)
+                data = f.read()
+        except OSError:
+            data = b""
+        cut = len(data) if done else data.rfind(b"\n") + 1
+        if cut:
+            pos += cut
+            try:
+                print(data[:cut].decode("utf-8", "replace").rstrip("\n"), flush=True)
+            except OSError:
+                pass
+        if done:
+            return
+
+
 def run_pipe(args, logf, timeout, cmd=None):
     """Chạy flat_pipeline --single trong process group RIÊNG (start_new_session) -> quá giờ diệt được
     cả tiến trình cháu (Codex/OpenArt), không chỉ tiến trình con trực tiếp. Hết đăng nhập (trong
@@ -407,6 +430,10 @@ def run_pipe(args, logf, timeout, cmd=None):
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
     with _ACTIVE_LOCK:
         _ACTIVE.add(p)
+    stop_echo = threading.Event()
+    echo = threading.Thread(target=_echo_log, args=(logf, stop_echo), daemon=True) if os.getenv("FLAT_ECHO_PIPE") else None
+    if echo:
+        echo.start()
     try:
         try:
             _, stderr = p.communicate(timeout=eff_timeout)
@@ -423,6 +450,9 @@ def run_pipe(args, logf, timeout, cmd=None):
     finally:
         with _ACTIVE_LOCK:
             _ACTIVE.discard(p)
+        if echo:
+            stop_echo.set()
+            echo.join(5)
     logtxt = logf.read_text(encoding="utf-8", errors="replace") if logf.exists() else ""
     if _log_auth_error(logtxt, stderr):
         raise AuthError("codex/ARK hết đăng nhập — xem " + str(logf))
