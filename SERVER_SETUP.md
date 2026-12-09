@@ -79,6 +79,8 @@ docker compose run --rm studio lark-cli auth login --profile tool_ds --scope "ba
 docker compose run --rm studio lark-cli auth status --profile tool_ds   # user: "tokenStatus": "valid"
 ```
 Server chạy ít nhất 1 lần / 7 ngày thì token tự refresh. Bỏ quá 7 ngày → login lại như trên.
+Lark đôi khi trả 429 lúc refresh và lark-cli XOÁ luôn token → `lark_base.py` giữ bản sao ở
+`auth/lark-cli-data/bak/`, mất token thì tự chép lại và thử lại sau 30s (cần ≥1 lệnh OK sau khi login).
 User token có hạn: hết hạn thì login lại ở máy nhà rồi copy đè như trên.
 
 ### Quyền file

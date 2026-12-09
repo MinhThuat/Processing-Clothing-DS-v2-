@@ -3,7 +3,7 @@
 Chỉ GHI 2 cột: Flat Pieces (đính kèm) và Flat Note (text).
 Spec: docs/superpowers/specs/2026-10-15-batch-lark-flat-design.md
 """
-import json, re, subprocess, tempfile
+import json, re, shutil, subprocess, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -58,7 +58,32 @@ def parse_row(raw):
     }
 
 
-def _cli(args, timeout=300, cwd=None):
+# lark-cli XOÁ file token khi Lark trả 429 lúc refresh (log server 07/12, 08/12: 2 lần 429 -> "no token in
+# keychain"), dù refresh token chưa bị dùng (03/12: 429 rồi thử lại 200). Giữ 1 bản sao token sau mỗi lệnh OK;
+# lỗi đăng nhập mà file token mất -> chép lại, chờ, thử thêm 1 lần.
+_TOKDIR = Path.home() / ".local/share/lark-cli"
+_TOKBAK = _TOKDIR / "bak"
+RETRY_WAIT = 30
+
+
+def _save_tokens():
+    try:
+        _TOKBAK.mkdir(exist_ok=True)
+        for f in _TOKDIR.glob("cli_*_ou_*.enc"):
+            shutil.copy2(f, _TOKBAK / f.name)
+    except OSError:
+        pass
+
+
+def _restore_tokens():
+    """Chép lại token bị lark-cli xoá. -> True nếu có file được chép lại."""
+    lost = [b for b in _TOKBAK.glob("cli_*_ou_*.enc") if not (_TOKDIR / b.name).exists()]
+    for b in lost:
+        shutil.copy2(b, _TOKDIR / b.name)
+    return bool(lost)
+
+
+def _cli(args, timeout=300, cwd=None, _retry=True):
     """Chạy lark-cli, trả JSON stdout. Lỗi đăng nhập -> AuthError, lỗi khác -> StepError('lark')."""
     cmd = ["lark-cli", *map(str, args), "--profile", PROFILE, "--as", "user"]
     try:
@@ -72,10 +97,14 @@ def _cli(args, timeout=300, cwd=None):
     except ValueError:
         js = {}
     if p.returncode == 0 and js.get("ok") is not False:
+        _save_tokens()
         return js
     err = (json.dumps(js["error"], ensure_ascii=False) if js.get("error")
            else (p.stderr or p.stdout or "")[-400:])
     if _AUTH.search(err):
+        if _retry and _restore_tokens():
+            time.sleep(RETRY_WAIT)
+            return _cli(args, timeout, cwd, _retry=False)
         raise AuthError(f"lark-cli: {err[:300]}")
     raise StepError("lark", err[:300])
 
@@ -244,6 +273,16 @@ def _selfcheck():
     a_, cwd_ = _upload_args("recA", [Path("/x/out/a_ao_truoc.png"), Path("/x/out/a_art.png")])
     assert cwd_ == Path("/x/out") and a_.count("--file") == 2
     assert "a_ao_truoc.png" in a_ and "a_art.png" in a_ and not any("/x/out/" in str(v) for v in a_)
+    # token bị lark-cli xoá (429 lúc refresh) -> chép lại từ bản sao; còn nguyên thì không đụng
+    import tempfile as _tf
+    g = globals(); saved_dirs = g["_TOKDIR"], g["_TOKBAK"]
+    with _tf.TemporaryDirectory() as td:
+        g["_TOKDIR"] = Path(td); g["_TOKBAK"] = Path(td) / "bak"
+        tok = Path(td) / "cli_a_ou_b.enc"; tok.write_text("v1")
+        _save_tokens(); assert (Path(td) / "bak" / tok.name).read_text() == "v1"
+        assert _restore_tokens() is False
+        tok.unlink(); assert _restore_tokens() is True and tok.read_text() == "v1"
+    g["_TOKDIR"], g["_TOKBAK"] = saved_dirs
     # up song song: 1 file lỗi -> thử lại 1 lần, file khác vẫn up hết, rồi mới ném lỗi
     import threading
     g, seen, mu = globals(), [], threading.Lock()
