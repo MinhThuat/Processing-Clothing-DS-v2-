@@ -1,7 +1,7 @@
 # Flat Studio — ảnh trang phục → mảnh rập phẳng (dòng lệnh)
 
 Lấy các dòng cần gen trên Lark Base (view GEN) → gen mảnh rập → Claude chấm QA → up lại Base (cột Flat Pieces + Flat Note).
-Chạy bằng dòng lệnh; có thêm trang hàng đợi LAN để gen lại từng đơn.
+Chạy bằng dòng lệnh; có thêm trang hàng đợi LAN để gen lại từng đơn. Code nằm trong `studio/`.
 
 ## Pipeline
 1. `dola-seed` (BytePlus ARK) nhìn ảnh: phân loại, crop, tả hình in từng mảnh.
@@ -13,7 +13,7 @@ Chạy bằng dòng lệnh; có thêm trang hàng đợi LAN để gen lại t�
 
 Sản phẩm không phải quần áo (giỏ, cốc, decor...) rẽ sang `nonclothing.py`: mỗi dòng 2 bản file in (phẳng + 3D).
 
-## File
+## File (trong `studio/`)
 | File | Việc |
 |---|---|
 | `batch.py` | Điều phối cả đợt: đọc Base, chia nhóm, gen, QA, up |
@@ -28,6 +28,7 @@ Sản phẩm không phải quần áo (giỏ, cốc, decor...) rẽ sang `nonclo
 
 ## Chạy
 ```bash
+cd studio
 ./cron_gen.sh                                 # cron 21:00: batch.py tới hết, xong thì --fix-bad
 ./cron_gen.sh manual                          # chạy tay: gen 1 lần, QA FAIL không gen lại
 python3 batch.py --date 2026-11-20            # mẫu theo Create Date (mặc định hôm nay)
@@ -44,18 +45,20 @@ Kiểm tra nhanh logic: `python3 <file>.py --selfcheck` với `batch`, `flat_pip
 Không có đăng nhập → không mở cổng 8771 ra internet.
 
 ## Cần có
-- `pip install -r requirements.txt`; `codex`, `claude`, `lark-cli` (npm), `openart` (PATH hoặc `bin/`).
-- `.env` cạnh file này: `ARK_API_KEY=...`, `LARK_WEBHOOK=...` (server Docker thêm `CLAUDE_CODE_OAUTH_TOKEN=...`).
+- `pip install -r studio/requirements.txt`; `codex`, `claude`, `lark-cli` (npm), `openart` (PATH hoặc `studio/bin/`).
+- `studio/.env`: `ARK_API_KEY=...`, `LARK_WEBHOOK=...` (server Docker thêm `CLAUDE_CODE_OAUTH_TOKEN=...`).
 - Đã đăng nhập codex, openart, lark-cli (profile `tool_ds`), claude.
 
 Biến môi trường tuỳ chọn: `STUDIO_DATA` (thư mục dữ liệu), `FLAT_CODEX_WORKERS` (mặc định 4),
 `FLAT_JUDGE_MODEL` (mặc định `sonnet`).
 
-**Chạy trên server Ubuntu bằng Docker** (cách chính hiện nay, gồm đăng nhập từng CLI và cron): xem `../SERVER_SETUP.md`.
+**Chạy trên server Ubuntu bằng Docker** (cách chính hiện nay, gồm đăng nhập từng CLI và cron): xem [`SERVER_SETUP.md`](SERVER_SETUP.md) (`Dockerfile`, `docker-compose.yml` ở thư mục gốc).
 
-## Dữ liệu (ngoài folder studio, không commit)
-`../flat_studio_data/` (đổi bằng `STUDIO_DATA`):
+## Dữ liệu (không commit)
+`flat_studio_data/` cạnh `studio/` (đổi bằng `STUDIO_DATA`):
 - `batch/<ngày>/<nhóm>/`: mỗi đợt, `batch.log` chi tiết
 - `queue/`: hàng đợi LAN + log từng đơn
 - `cron_gen.log`: log mỗi lượt cron (quá 5MB thì xoay vòng)
 - `batch.lock`: khoá chống chạy chồng (so PID, chỉ có tác dụng trong cùng một máy/container)
+
+Thiết kế ban đầu: `docs/superpowers/specs/2026-10-15-batch-lark-flat-design.md`.
