@@ -287,32 +287,39 @@ def _persist_refreshed_auth(original: JsonDict, refreshed: JsonDict) -> None:
         raise
 
 
+_CODEX_VERSION: str | None = None
+
+
 def _detect_codex_version() -> str:
-    """Best codex version string to send in the `version` header.
+    """Best codex version string to send in the `version` header (cached per process).
 
-    Reads `~/.codex/version.json`, but returns the *newer* of that value and
-    FALLBACK_VERSION. A stale `latest_version` (seen in the wild as low as
-    0.99.0 while the installed CLI was 0.130.0) makes the backend reject newer
-    models with "requires a newer version of Codex" — so never send a version
-    older than our known-good floor.
+    Newest of: the installed CLI (`codex --version`), `latest_version` in
+    `~/.codex/version.json`, and FALLBACK_VERSION. The backend hides newer
+    models from old client versions ("model is not supported" / "requires a
+    newer version of Codex"), and version.json is unreliable: stale in the wild
+    (0.99.0 while the CLI was 0.130.0) and absent in Docker, where the floor
+    alone was too old for the current model.
     """
-    def parse(v: str) -> tuple[int, int, int] | None:
-        return tuple(int(p) for p in v.split(".")) if re.fullmatch(r"\d+\.\d+\.\d+", v) else None  # type: ignore[return-value]
+    global _CODEX_VERSION
+    if _CODEX_VERSION:
+        return _CODEX_VERSION
 
-    floor = FALLBACK_VERSION
+    def parse(v: str) -> tuple[int, ...]:
+        return tuple(int(x) for x in v.split("."))
+
+    found = [FALLBACK_VERSION]
     try:
-        if VERSION_PATH.exists():
-            data = json.loads(VERSION_PATH.read_text(encoding="utf-8"))
-            v = data.get("latest_version")
-            if isinstance(v, str):
-                pv, pf = parse(v), parse(floor)
-                if pv and pf:
-                    return v if pv >= pf else floor
-                if pv:
-                    return v
+        found.append(json.loads(VERSION_PATH.read_text(encoding="utf-8")).get("latest_version"))
     except Exception:
         pass
-    return floor
+    try:
+        out = subprocess.run([shutil.which("codex") or "codex", "--version"], capture_output=True,
+                             text=True, timeout=20, stdin=subprocess.DEVNULL).stdout
+        found.append((re.search(r"\d+\.\d+\.\d+", out) or [None])[0])
+    except Exception:
+        pass
+    _CODEX_VERSION = max((v for v in found if isinstance(v, str) and re.fullmatch(r"\d+\.\d+\.\d+", v)), key=parse)
+    return _CODEX_VERSION
 
 
 def _loosen_read_timeout(resp: Any, timeout: float) -> None:
