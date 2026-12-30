@@ -404,7 +404,7 @@ def _codex_vision(content, timeout=240):
         _CIG = mod                          # gán SAU khi nạp xong: luồng song song không thấy module dở
     parts = [{"type": "input_image", "image_url": c["image_url"]["url"]} if c["type"] == "image_url"
              else {"type": "input_text", "text": c["text"]} for c in content]
-    body = {"model": os.getenv("CHATGPT_IMAGEGEN_MODEL", "gpt-5.6-sol"), "stream": True,
+    body = {"model": os.getenv("CHATGPT_IMAGEGEN_MODEL", "gpt-6.2-sol"), "stream": True,
             "instructions": "You are an image generation assistant.",   # endpoint chỉ nhận instructions allowlist
             "input": [{"type": "message", "role": "user", "content": parts}],
             "store": False, "reasoning": {"effort": "low"}, "text": {"verbosity": "low"}}

@@ -2120,7 +2120,7 @@ def main() -> int:
              "Forwarded as-is; the backend decides what it accepts.",
     )
     parser.add_argument("--format", default="png", choices=["png", "jpeg", "webp"])
-    parser.add_argument("--model", default=os.environ.get("CHATGPT_IMAGEGEN_MODEL", "gpt-5.6-sol"))
+    parser.add_argument("--model", default=os.environ.get("CHATGPT_IMAGEGEN_MODEL", "gpt-6.2-sol"))
     parser.add_argument(
         "-i", "--ref",
         action="append",
